@@ -74,3 +74,19 @@ def restoration_recommendations() -> list[dict]:
 def aggregate_report(year: str) -> dict:
     """聚合所有模块数据，用于生成年度报告。"""
     return aggregate_annual_data(year)
+
+
+@router.get("/fund-quota/{year}")
+def fund_quota(year: str) -> dict:
+    """按保护年度查询专项经费额度：预算、已拨、占用待付与剩余额度。"""
+    from app.fund_control import fund_control
+
+    return {"ok": True, **fund_control.quota_snapshot(year)}
+
+
+@router.get("/annual-fund-page/{year}")
+def annual_fund_page(year: str) -> dict:
+    """年度报告资金页：经经费接口按拨付编号关联经费占用凭单与冲销/列支明细。"""
+    from app.fund_control import fund_control
+
+    return {"ok": True, **fund_control.annual_fund_page(year)}

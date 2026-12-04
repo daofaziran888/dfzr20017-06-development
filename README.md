@@ -69,6 +69,53 @@ npm run dev
 | 知识产权 | `rights` | 产权登记 | 权利类型、登记号、权利人 |
 | 年度报告 | `annual_report` | 年报档案 | 报告年度、完成事项、资金使用 |
 
+## 经费年度额度管控（占用凭单 + 冲销闭环）
+
+在「专项经费」按濒危等级给出建议金额的基础上，新增按**保护年度独立生效**的额度硬控制：
+核拨时新增「经费占用凭单」，同时核对拨付项目、用途说明与该年度剩余额度；
+`已拨金额 + 仍占用待付金额` 合计不得超过该年度预算，不能借用其他年度余额。
+
+- 领域引擎：`backend/app/fund_control.py`（SQLite 独立表 `fc_year_quota / fc_voucher / fc_payment / fc_reversal`，
+  检查与落账在 `BEGIN IMMEDIATE` 事务内完成，进程内另有串行锁，并发争用同一剩余额度只成一笔）。
+- 路由：`backend/app/routers/fund_control.py`；通用资源适配：`backend/app/services/fund_voucher.py`
+  （`/api/fund_voucher`、`/api/fund_reversal` 与统一工作台/CSV 路由共用）。
+- 前端控制台：`frontend/src/views/FundControlView.vue`（导航「经费额度管控」，路径 `/fund-control`）；
+  年度报告工作台内嵌 `frontend/src/components/AnnualFundPanel.vue` 资金页。
+- 规则要点：
+  - 冲销单先登记（`待确认`，不释放额度），确认真实冲销后才把凭单置为 `已冲销` 并释放**归属年度原金额**；
+    重复确认同一冲销幂等，不会再次释放。
+  - 部分拨付按笔确认，可凭同一凭单多次 `续做`；确认中断的笔次可登记为 `确认中` 并查明为
+    `已拨付`（入账续做）或 `未成功`（不计已拨，占用仍独占）。
+  - 同一拨付编号只能关联一张占用凭单，有效待付金额不会同时被另一拨付承诺。
+  - 年度报告资金页通过 `GET /api/funding/allocations/{拨付编号}/vouchers` 按拨付编号关联凭单；
+    列支只统计对应年度确已拨付金额，已冲销凭单在资金页单列`差额`与`退款去向`，原金额不再计入本年实支。
+- 主要接口（业务拒绝统一返回 HTTP 200 + `{ok:false,message,code}`）：
+
+```text
+GET  /api/fund-control/years                 年度额度列表
+GET  /api/fund-control/quota?year=2026      年度额度快照（预算/已拨/占用待付/剩余/已释放）
+PUT  /api/fund-control/quota                 登记/调整年度预算 {year,budget,remark}
+GET  /api/fund-control/vouchers              凭单台账（year/status/keyword）
+POST /api/fund-control/vouchers              核拨并占用 {project,purpose,year,amount,allocation_no?}
+POST /api/fund-control/vouchers/{id}/payments   确认部分拨付 {amount,note?}
+POST /api/fund-control/vouchers/{id}/attempts    登记确认中断笔次
+POST /api/fund-control/vouchers/{id}/resume      凭同一凭单续做（不传金额补齐剩余）
+GET  /api/fund-control/vouchers/{id}/query       查明拨付笔次
+POST /api/fund-control/payments/{pid}/resolve    查明结果 {outcome: success|failed}
+POST /api/fund-control/vouchers/{id}/complete|cancel|unsuccessful
+GET  /api/fund-control/reversals             冲销单列表
+POST /api/fund-control/reversals              登记冲销 {voucher_id|allocation_no,refund_amount,refund_destination,reason}
+POST /api/fund-control/reversals/{id}/confirm 确认冲销（幂等释放）
+POST /api/fund-control/reversals/{id}/reject   驳回（不释放）
+GET  /api/fund-control/annual-fund-page/{year} 年度报告资金页（凭单关联+列支+冲销明细）
+GET  /api/fund-control/expenditure/{year}     列支台账
+GET  /api/funding/allocations/{allocation_no}/vouchers  经费接口按拨付编号关联凭单
+POST /api/fund-control/seed-demo|reset-demo   标准演示场景（2026 剩 10 万、两笔争用、CX-2026-0001 待确认）
+```
+
+- 测试：`backend/tests/test_fund_control.py`（16 条，覆盖年度隔离、并发争用、冲销幂等、
+  部分拨付/中断查明、资金页列支与 HTTP/通用资源接口）。服务启动时会幂等写入与需求叙述同构的演示场景。
+
 ## 约定
 
 - 全部模块共享`frontend/src/views/WorkbenchView.vue|tsx`和一套资源路由。

@@ -20,6 +20,8 @@ from app.services.digital_archive import DigitalArchiveService
 from app.services.cooperation import CooperationService
 from app.services.rights import RightsService
 from app.services.annual_report import AnnualReportService
+from app.services.fund_voucher import FundVoucherService, FundReversalService
+from app.services.fund_quota import FundQuotaService
 
 SERVICES: dict[str, BaseModuleService] = {
     "heritage_item": HeritageItemService(),
@@ -42,6 +44,27 @@ SERVICES: dict[str, BaseModuleService] = {
     "annual_report": AnnualReportService(),
 }
 
+# 经费管控新增对象（经费占用凭单 / 拨付冲销单）走专用引擎，同时通过统一资源路由
+# 暴露；不计入既有 18 个标准模块注册表，避免影响模块计数契约。
+_FUND_VOUCHER_SERVICE = FundVoucherService()
+_FUND_REVERSAL_SERVICE = FundReversalService()
+_FUND_QUOTA_SERVICE = FundQuotaService()
+EXTENDED_SERVICES: dict[str, BaseModuleService] = {
+    "fund_voucher": _FUND_VOUCHER_SERVICE,
+    "funding_voucher": _FUND_VOUCHER_SERVICE,
+    "fund-voucher": _FUND_VOUCHER_SERVICE,
+    "fund_occupancy": _FUND_VOUCHER_SERVICE,
+    "occupancy_voucher": _FUND_VOUCHER_SERVICE,
+    "fund_occupation_voucher": _FUND_VOUCHER_SERVICE,
+    "fund_reversal": _FUND_REVERSAL_SERVICE,
+    "funding_reversal": _FUND_REVERSAL_SERVICE,
+    "fund-reversal": _FUND_REVERSAL_SERVICE,
+    "reversal": _FUND_REVERSAL_SERVICE,
+    "fund_quota": _FUND_QUOTA_SERVICE,
+    "fund-quota": _FUND_QUOTA_SERVICE,
+    "annual_quota": _FUND_QUOTA_SERVICE,
+}
+
 
 def service_for(module: str) -> BaseModuleService | None:
-    return SERVICES.get(module)
+    return SERVICES.get(module) or EXTENDED_SERVICES.get(module)
